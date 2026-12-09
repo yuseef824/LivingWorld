@@ -4,10 +4,21 @@
   "version": "${version}",
   "name": "Living World",
   "description": "A living Minecraft world populated by independent AI player-like bots.",
-  "authors": ["yuseef824"],
-  "contact": {"sources": "https://github.com/yuseef824/LivingWorld"},
+  "authors": [
+    "yuseef824"
+  ],
+  "contact": {
+    "sources": "https://github.com/yuseef824/LivingWorld"
+  },
   "environment": "*",
-  "entrypoints": {"main": ["io.github.yuseef824.livingworld.LivingWorldMod"]},
+  "entrypoints": {
+    "main": [
+      "io.github.yuseef824.livingworld.LivingWorldMod"
+    ],
+    "client": [
+      "io.github.yuseef824.livingworld.LivingWorldClient"
+    ]
+  },
   "depends": {
     "fabricloader": ">=0.16.10",
     "minecraft": "~1.21.4",
