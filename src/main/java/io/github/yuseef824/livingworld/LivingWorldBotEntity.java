@@ -133,34 +133,71 @@ public class LivingWorldBotEntity extends PathAwareEntity {
         }
 
         if (waterBucket.isEmpty()) {
+            requestCreativeItem("minecraft:water_bucket", 1);
             return;
         }
 
-        // Put the small farm a short distance away so the bot does not replace its own floor.
-        BlockPos waterPos = this.getBlockPos().add(2, 0, 2);
-        BlockPos soilBelow = waterPos.down();
-        if (!this.getWorld().getBlockState(waterPos).isAir()) {
+        // Search nearby for a clear 3x3 patch instead of assuming the spawn
+        // location has suitable ground. Never replace solid blocks above soil.
+        BlockPos bestWaterPos = null;
+        int bestSoilCount = 0;
+        BlockPos origin = this.getBlockPos();
+
+        for (int dx = -5; dx <= 5; dx++) {
+            for (int dz = -5; dz <= 5; dz++) {
+                if (Math.abs(dx) < 2 && Math.abs(dz) < 2) {
+                    continue;
+                }
+
+                BlockPos candidate = origin.add(dx, 0, dz);
+                if (!this.getWorld().getBlockState(candidate).isAir()
+                        || !isFarmableSoil(this.getWorld().getBlockState(candidate.down()))) {
+                    continue;
+                }
+
+                int suitableSoilCount = 0;
+                for (int farmX = -1; farmX <= 1; farmX++) {
+                    for (int farmZ = -1; farmZ <= 1; farmZ++) {
+                        if (farmX == 0 && farmZ == 0) {
+                            continue;
+                        }
+
+                        BlockPos soil = candidate.down().add(farmX, 0, farmZ);
+                        if (isFarmableSoil(this.getWorld().getBlockState(soil))
+                                && this.getWorld().getBlockState(soil.up()).isAir()) {
+                            suitableSoilCount++;
+                        }
+                    }
+                }
+
+                if (suitableSoilCount > bestSoilCount) {
+                    bestSoilCount = suitableSoilCount;
+                    bestWaterPos = candidate;
+                }
+            }
+        }
+
+        // At least four crop spaces are needed to make a useful small farm.
+        if (bestWaterPos == null || bestSoilCount < 4) {
             return;
         }
 
-        if (!isFarmableSoil(this.getWorld().getBlockState(soilBelow))) {
-            return;
-        }
-
-        this.getWorld().setBlockState(waterPos, Blocks.WATER.getDefaultState());
+        this.getWorld().setBlockState(bestWaterPos, Blocks.WATER.getDefaultState());
         waterBucket.decrement(1);
-        supplies.addStack(new ItemStack(Items.BUCKET));
-        farmCenter = waterPos;
+        if (waterBucket.isEmpty()) {
+            supplies.addStack(new ItemStack(Items.BUCKET));
+        }
+        farmCenter = bestWaterPos;
         farmBuilt = true;
         this.playSound(SoundEvents.ITEM_BUCKET_EMPTY, 0.8F, 1.0F);
 
-        // Prepare a 3x3 crop plot around the water source.
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
-                BlockPos soil = waterPos.down().add(dx, 0, dz);
+
+                BlockPos soil = bestWaterPos.down().add(dx, 0, dz);
                 if (isFarmableSoil(this.getWorld().getBlockState(soil))
                         && this.getWorld().getBlockState(soil.up()).isAir()) {
                     this.getWorld().setBlockState(soil, Blocks.FARMLAND.getDefaultState());
