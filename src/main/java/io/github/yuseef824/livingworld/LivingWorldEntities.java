@@ -30,8 +30,9 @@ public final class LivingWorldEntities {
 
     public static void initialize() {
         DefaultAttributeContainer.Builder attributes = MobEntity.createMobAttributes()
-                // Match the player's normal walking attribute rather than a fast mob.
-                .add(EntityAttributes.MOVEMENT_SPEED, 0.1);
+                .add(EntityAttributes.MOVEMENT_SPEED, 0.1)
+                .add(EntityAttributes.ATTACK_DAMAGE, 3.0)
+                .add(EntityAttributes.FOLLOW_RANGE, 24.0);
         FabricDefaultAttributeRegistry.register(BOT, attributes);
     }
 }
