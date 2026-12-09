@@ -30,9 +30,9 @@ public final class LivingWorldEntities {
 
     public static void initialize() {
         DefaultAttributeContainer.Builder attributes = MobEntity.createMobAttributes()
-                .add(EntityAttributes.MOVEMENT_SPEED, 0.1)
-                .add(EntityAttributes.ATTACK_DAMAGE, 3.0)
-                .add(EntityAttributes.FOLLOW_RANGE, 24.0);
+                .add(EntityAttributes.MOVEMENT_SPEED, 0.26)
+                .add(EntityAttributes.ATTACK_DAMAGE, 4.0)
+                .add(EntityAttributes.FOLLOW_RANGE, 32.0);
         FabricDefaultAttributeRegistry.register(BOT, attributes);
     }
 }
