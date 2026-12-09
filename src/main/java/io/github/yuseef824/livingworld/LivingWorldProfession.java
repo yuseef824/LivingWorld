@@ -41,7 +41,7 @@ public enum LivingWorldProfession {
     public Item getThirdItem() { return thirdItem; }
     public int getThirdCount() { return thirdCount; }
 
-    public static LivingWorldProfession random(java.util.Random random) {
+    public static LivingWorldProfession random(net.minecraft.util.math.random.Random random) {
         LivingWorldProfession[] values = values();
         return values[random.nextInt(values.length)];
     }
