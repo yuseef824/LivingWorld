@@ -22,8 +22,8 @@ public class LivingWorldBotEntity extends PathAwareEntity {
         // Keep the bot from getting stuck in water.
         this.goalSelector.add(0, new SwimGoal(this));
 
-        // Walk at a relaxed pace instead of rushing around.
-        this.goalSelector.add(2, new WanderAroundFarGoal(this, 0.45));
+        // Use the player's base movement speed for natural walking.
+        this.goalSelector.add(2, new WanderAroundFarGoal(this, 1.0));
 
         // Notice nearby players and occasionally look around.
         this.goalSelector.add(3, new LookAtEntityGoal(this, PlayerEntity.class, 8.0F));
