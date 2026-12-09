@@ -1,7 +1,11 @@
 package io.github.yuseef824.livingworld;
 
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.CropBlock;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.ai.goal.ActiveTargetGoal;
 import net.minecraft.entity.ai.goal.LookAroundGoal;
 import net.minecraft.entity.ai.goal.LookAtEntityGoal;
 import net.minecraft.entity.ai.goal.MeleeAttackGoal;
@@ -9,15 +13,16 @@ import net.minecraft.entity.ai.goal.RevengeGoal;
 import net.minecraft.entity.ai.goal.SwimGoal;
 import net.minecraft.entity.ai.goal.WanderAroundFarGoal;
 import net.minecraft.entity.damage.DamageSource;
+import net.minecraft.entity.mob.HostileEntity;
 import net.minecraft.entity.mob.PathAwareEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.inventory.SimpleInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
@@ -25,8 +30,8 @@ public class LivingWorldBotEntity extends PathAwareEntity {
     private final LivingWorldProfession profession;
     private final SimpleInventory supplies = new SimpleInventory(9);
     private int actionCooldown = 0;
-    private boolean farmBuilt = false;
     private BlockPos farmCenter = null;
+    private int farmStep = 0;
 
     public LivingWorldBotEntity(EntityType<? extends LivingWorldBotEntity> entityType, World world) {
         super(entityType, world);
@@ -37,33 +42,15 @@ public class LivingWorldBotEntity extends PathAwareEntity {
         this.setCanPickUpLoot(true);
     }
 
-    public LivingWorldProfession getProfession() {
-        return profession;
-    }
+    public LivingWorldProfession getProfession() { return profession; }
+    public SimpleInventory getSupplies() { return supplies; }
 
-    public SimpleInventory getSupplies() {
-        return supplies;
-    }
-
-    /**
-     * Gives this Survival bot items from the mod's virtual Creative supply.
-     * This only changes the bot's inventory; it never changes the bot's game mode.
-     * Any registered item can be requested by its namespaced ID.
-     */
     public boolean requestCreativeItem(String itemId, int count) {
-        if (this.getWorld().isClient || itemId == null || count <= 0) {
-            return false;
-        }
-
+        if (this.getWorld().isClient || itemId == null || count <= 0) return false;
         Identifier id = Identifier.tryParse(itemId);
-        if (id == null) {
-            return false;
-        }
-
+        if (id == null) return false;
         net.minecraft.item.Item item = Registries.ITEM.get(id);
-        if (item == Items.AIR) {
-            return false;
-        }
+        if (item == Items.AIR) return false;
 
         int remaining = count;
         for (int slot = 0; slot < supplies.size() && remaining > 0; slot++) {
@@ -85,9 +72,7 @@ public class LivingWorldBotEntity extends PathAwareEntity {
         int count = 0;
         for (int slot = 0; slot < supplies.size(); slot++) {
             ItemStack stack = supplies.getStack(slot);
-            if (stack.isOf(item)) {
-                count += stack.getCount();
-            }
+            if (stack.isOf(item)) count += stack.getCount();
         }
         return count;
     }
@@ -95,169 +80,150 @@ public class LivingWorldBotEntity extends PathAwareEntity {
     @Override
     public void tick() {
         super.tick();
-
-        if (this.getWorld().isClient || this.isRemoved()) {
-            return;
-        }
-
+        if (this.getWorld().isClient || this.isRemoved()) return;
         if (actionCooldown > 0) {
             actionCooldown--;
             return;
         }
 
         if (profession == LivingWorldProfession.FARMER) {
-            // The farmer remains a Survival mob, but can request supplies from the
-            // virtual Creative stock when its own inventory runs low.
-            if (countSupply(Items.WHEAT_SEEDS) < 8) {
-                requestCreativeItem("minecraft:wheat_seeds", 32);
+            if (countSupply(Items.WHEAT_SEEDS) < 4) {
+                requestCreativeItem("minecraft:wheat_seeds", 16);
             }
-            if (!farmBuilt && countSupply(Items.WATER_BUCKET) == 0) {
-                requestCreativeItem("minecraft:water_bucket", 1);
+            if (farmCenter == null) {
+                farmCenter = findFarmCenter();
+                if (farmCenter == null) {
+                    this.getNavigation().startMovingTo(this.getX() + 4.0, this.getY(), this.getZ() + 3.0, 1.25);
+                    actionCooldown = 60;
+                    return;
+                }
             }
-            if (!farmBuilt) {
-                buildFarm();
+
+            // Walk to the chosen field before doing farm work; no instant remote construction.
+            if (this.squaredDistanceTo(farmCenter.getX() + 0.5, farmCenter.getY() + 1.0, farmCenter.getZ() + 0.5) > 6.25) {
+                this.getNavigation().startMovingTo(farmCenter.getX() + 0.5, farmCenter.getY() + 1.0, farmCenter.getZ() + 0.5, 1.25);
+                actionCooldown = 12;
+                return;
             }
-            plantNearbyCrop();
-            actionCooldown = 80;
+
+            workOneFarmTile();
+            actionCooldown = 18;
         }
     }
 
-    private void buildFarm() {
-        ItemStack waterBucket = ItemStack.EMPTY;
-        for (int slot = 0; slot < supplies.size(); slot++) {
-            ItemStack stack = supplies.getStack(slot);
-            if (stack.isOf(Items.WATER_BUCKET) && !stack.isEmpty()) {
-                waterBucket = stack;
-                break;
-            }
-        }
-
-        if (waterBucket.isEmpty()) {
-            requestCreativeItem("minecraft:water_bucket", 1);
-            return;
-        }
-
-        // Search nearby for a clear 3x3 patch instead of assuming the spawn
-        // location has suitable ground. Never replace solid blocks above soil.
-        BlockPos bestWaterPos = null;
-        int bestSoilCount = 0;
-        BlockPos origin = this.getBlockPos();
-
-        for (int dx = -5; dx <= 5; dx++) {
-            for (int dz = -5; dz <= 5; dz++) {
-                if (Math.abs(dx) < 2 && Math.abs(dz) < 2) {
-                    continue;
-                }
-
-                BlockPos candidate = origin.add(dx, 0, dz);
-                if (!this.getWorld().getBlockState(candidate).isAir()
-                        || !isFarmableSoil(this.getWorld().getBlockState(candidate.down()))) {
-                    continue;
-                }
-
-                int suitableSoilCount = 0;
-                for (int farmX = -1; farmX <= 1; farmX++) {
-                    for (int farmZ = -1; farmZ <= 1; farmZ++) {
-                        if (farmX == 0 && farmZ == 0) {
-                            continue;
-                        }
-
-                        BlockPos soil = candidate.down().add(farmX, 0, farmZ);
-                        if (isFarmableSoil(this.getWorld().getBlockState(soil))
-                                && this.getWorld().getBlockState(soil.up()).isAir()) {
-                            suitableSoilCount++;
-                        }
+    // The water and the four circular crop plots all occupy the same Y level.
+    // Pattern viewed from above: .F. / FWF / .F.
+    private BlockPos findFarmCenter() {
+        BlockPos origin = this.getBlockPos().down();
+        for (int radius = 2; radius <= 7; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
+                    BlockPos center = origin.add(dx, 0, dz);
+                    if (!isSoil(this.getWorld().getBlockState(center))) continue;
+                    if (!this.getWorld().getBlockState(center.up()).isAir()) continue;
+                    if (isSoil(this.getWorld().getBlockState(center.north()))
+                            && isSoil(this.getWorld().getBlockState(center.south()))
+                            && isSoil(this.getWorld().getBlockState(center.east()))
+                            && isSoil(this.getWorld().getBlockState(center.west()))
+                            && this.getWorld().getBlockState(center.north().up()).isAir()
+                            && this.getWorld().getBlockState(center.south().up()).isAir()
+                            && this.getWorld().getBlockState(center.east().up()).isAir()
+                            && this.getWorld().getBlockState(center.west().up()).isAir()) {
+                        return center;
                     }
                 }
-
-                if (suitableSoilCount > bestSoilCount) {
-                    bestSoilCount = suitableSoilCount;
-                    bestWaterPos = candidate;
-                }
             }
         }
+        return null;
+    }
 
-        // At least four crop spaces are needed to make a useful small farm.
-        if (bestWaterPos == null || bestSoilCount < 4) {
+    private boolean isSoil(BlockState state) {
+        return state.isOf(Blocks.DIRT) || state.isOf(Blocks.GRASS_BLOCK) || state.isOf(Blocks.FARMLAND);
+    }
+
+    private BlockPos plotAt(int index) {
+        return switch (index) {
+            case 0 -> farmCenter.north();
+            case 1 -> farmCenter.east();
+            case 2 -> farmCenter.south();
+            default -> farmCenter.west();
+        };
+    }
+
+    private void workOneFarmTile() {
+        World world = this.getWorld();
+        BlockState centerState = world.getBlockState(farmCenter);
+        if (!centerState.isOf(Blocks.WATER)) {
+            if (!isSoil(centerState)) {
+                farmCenter = null;
+                farmStep = 0;
+                return;
+            }
+            world.setBlockState(farmCenter, Blocks.WATER.getDefaultState());
+            this.playSound(SoundEvents.ITEM_BUCKET_EMPTY, 0.8F, 1.0F);
             return;
         }
 
-        this.getWorld().setBlockState(bestWaterPos, Blocks.WATER.getDefaultState());
-        waterBucket.decrement(1);
-        if (waterBucket.isEmpty()) {
-            supplies.addStack(new ItemStack(Items.BUCKET));
-        }
-        farmCenter = bestWaterPos;
-        farmBuilt = true;
-        this.playSound(SoundEvents.ITEM_BUCKET_EMPTY, 0.8F, 1.0F);
-
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                if (dx == 0 && dz == 0) {
-                    continue;
-                }
-
-                BlockPos soil = bestWaterPos.down().add(dx, 0, dz);
-                if (isFarmableSoil(this.getWorld().getBlockState(soil))
-                        && this.getWorld().getBlockState(soil.up()).isAir()) {
-                    this.getWorld().setBlockState(soil, Blocks.FARMLAND.getDefaultState());
-                }
-            }
-        }
-    }
-
-    private boolean isFarmableSoil(net.minecraft.block.BlockState state) {
-        return state.isOf(Blocks.DIRT)
-                || state.isOf(Blocks.GRASS_BLOCK)
-                || state.isOf(Blocks.FARMLAND);
-    }
-
-    private void plantNearbyCrop() {
-        if (!farmBuilt || farmCenter == null) {
-            return;
-        }
-
-        ItemStack seeds = ItemStack.EMPTY;
-        for (int slot = 0; slot < supplies.size(); slot++) {
-            ItemStack stack = supplies.getStack(slot);
-            if (stack.isOf(Items.WHEAT_SEEDS) && !stack.isEmpty()) {
-                seeds = stack;
-                break;
+        // Prepare one plot at a time instead of generating the entire farm at spawn.
+        for (int i = 0; i < 4; i++) {
+            BlockPos plot = plotAt((farmStep + i) % 4);
+            if (isSoil(world.getBlockState(plot)) && !world.getBlockState(plot).isOf(Blocks.FARMLAND)) {
+                world.setBlockState(plot, Blocks.FARMLAND.getDefaultState());
+                farmStep = (farmStep + i + 1) % 4;
+                return;
             }
         }
 
+        // Harvest mature wheat one plant per work cycle, then replant that exact tile.
+        for (int i = 0; i < 4; i++) {
+            BlockPos plot = plotAt((farmStep + i) % 4);
+            BlockPos cropPos = plot.up();
+            BlockState crop = world.getBlockState(cropPos);
+            if (crop.getBlock() instanceof CropBlock && crop.contains(CropBlock.AGE)
+                    && crop.get(CropBlock.AGE) >= 7) {
+                world.breakBlock(cropPos, true, this);
+                farmStep = (farmStep + i) % 4;
+                return;
+            }
+        }
+
+        ItemStack seeds = findSeeds();
         if (seeds.isEmpty()) {
+            requestCreativeItem("minecraft:wheat_seeds", 16);
             return;
         }
 
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                if (dx == 0 && dz == 0) {
-                    continue;
-                }
-
-                BlockPos soil = farmCenter.down().add(dx, 0, dz);
-                if (this.getWorld().getBlockState(soil).isOf(Blocks.FARMLAND)
-                        && this.getWorld().getBlockState(soil.up()).isAir()) {
-                    this.getWorld().setBlockState(soil.up(), Blocks.WHEAT.getDefaultState());
-                    seeds.decrement(1);
-                    this.playSound(SoundEvents.ITEM_CROP_PLANT, 0.8F, 1.0F);
-                    if (seeds.isEmpty()) {
-                        return;
-                    }
-                }
+        for (int i = 0; i < 4; i++) {
+            BlockPos plot = plotAt((farmStep + i) % 4);
+            BlockPos cropPos = plot.up();
+            if (world.getBlockState(plot).isOf(Blocks.FARMLAND) && world.getBlockState(cropPos).isAir()) {
+                world.setBlockState(cropPos, Blocks.WHEAT.getDefaultState());
+                seeds.decrement(1);
+                this.playSound(SoundEvents.ITEM_CROP_PLANT, 0.7F, 1.0F);
+                farmStep = (farmStep + i + 1) % 4;
+                return;
             }
         }
+    }
+
+    private ItemStack findSeeds() {
+        for (int slot = 0; slot < supplies.size(); slot++) {
+            ItemStack stack = supplies.getStack(slot);
+            if (stack.isOf(Items.WHEAT_SEEDS) && !stack.isEmpty()) return stack;
+        }
+        return ItemStack.EMPTY;
     }
 
     @Override
     protected void initGoals() {
         this.goalSelector.add(0, new SwimGoal(this));
-        this.goalSelector.add(1, new MeleeAttackGoal(this, 1.2, true));
-        this.goalSelector.add(2, new WanderAroundFarGoal(this, 1.2));
+        this.goalSelector.add(1, new MeleeAttackGoal(this, 1.35, true));
+        this.goalSelector.add(2, new WanderAroundFarGoal(this, 1.25));
         this.goalSelector.add(3, new LookAtEntityGoal(this, PlayerEntity.class, 8.0F));
         this.goalSelector.add(4, new LookAroundGoal(this));
         this.targetSelector.add(1, new RevengeGoal(this));
+        this.targetSelector.add(2, new ActiveTargetGoal<>(this, HostileEntity.class, true));
     }
 
     @Override
