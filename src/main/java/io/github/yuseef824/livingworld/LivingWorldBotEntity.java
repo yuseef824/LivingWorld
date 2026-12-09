@@ -14,6 +14,8 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.inventory.SimpleInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
+import net.minecraft.util.Identifier;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.BlockPos;
@@ -43,6 +45,53 @@ public class LivingWorldBotEntity extends PathAwareEntity {
         return supplies;
     }
 
+    /**
+     * Gives this Survival bot items from the mod's virtual Creative supply.
+     * This only changes the bot's inventory; it never changes the bot's game mode.
+     * Any registered item can be requested by its namespaced ID.
+     */
+    public boolean requestCreativeItem(String itemId, int count) {
+        if (this.getWorld().isClient || itemId == null || count <= 0) {
+            return false;
+        }
+
+        Identifier id = Identifier.tryParse(itemId);
+        if (id == null) {
+            return false;
+        }
+
+        net.minecraft.item.Item item = Registries.ITEM.get(id);
+        if (item == Items.AIR) {
+            return false;
+        }
+
+        int remaining = count;
+        for (int slot = 0; slot < supplies.size() && remaining > 0; slot++) {
+            ItemStack current = supplies.getStack(slot);
+            if (current.isEmpty()) {
+                int amount = Math.min(remaining, item.getMaxCount());
+                supplies.setStack(slot, new ItemStack(item, amount));
+                remaining -= amount;
+            } else if (current.isOf(item) && current.getCount() < current.getMaxCount()) {
+                int amount = Math.min(remaining, current.getMaxCount() - current.getCount());
+                current.increment(amount);
+                remaining -= amount;
+            }
+        }
+        return remaining == 0;
+    }
+
+    private int countSupply(net.minecraft.item.Item item) {
+        int count = 0;
+        for (int slot = 0; slot < supplies.size(); slot++) {
+            ItemStack stack = supplies.getStack(slot);
+            if (stack.isOf(item)) {
+                count += stack.getCount();
+            }
+        }
+        return count;
+    }
+
     @Override
     public void tick() {
         super.tick();
@@ -57,6 +106,14 @@ public class LivingWorldBotEntity extends PathAwareEntity {
         }
 
         if (profession == LivingWorldProfession.FARMER) {
+            // The farmer remains a Survival mob, but can request supplies from the
+            // virtual Creative stock when its own inventory runs low.
+            if (countSupply(Items.WHEAT_SEEDS) < 8) {
+                requestCreativeItem("minecraft:wheat_seeds", 32);
+            }
+            if (!farmBuilt && countSupply(Items.WATER_BUCKET) == 0) {
+                requestCreativeItem("minecraft:water_bucket", 1);
+            }
             if (!farmBuilt) {
                 buildFarm();
             }
