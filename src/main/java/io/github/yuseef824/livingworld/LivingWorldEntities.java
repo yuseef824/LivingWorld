@@ -4,6 +4,7 @@ import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRe
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.SpawnGroup;
 import net.minecraft.entity.attribute.DefaultAttributeContainer;
+import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
@@ -28,7 +29,9 @@ public final class LivingWorldEntities {
     }
 
     public static void initialize() {
-        DefaultAttributeContainer.Builder attributes = MobEntity.createMobAttributes();
+        DefaultAttributeContainer.Builder attributes = MobEntity.createMobAttributes()
+                // Match the player's normal walking attribute rather than a fast mob.
+                .add(EntityAttributes.MOVEMENT_SPEED, 0.1);
         FabricDefaultAttributeRegistry.register(BOT, attributes);
     }
 }
