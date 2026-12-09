@@ -10,6 +10,7 @@ public class LivingWorldMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        LivingWorldEntities.initialize();
         LOGGER.info("Living World is starting!");
         LOGGER.info("The living world foundation is ready.");
     }
