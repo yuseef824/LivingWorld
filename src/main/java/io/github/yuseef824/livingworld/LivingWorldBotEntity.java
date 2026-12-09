@@ -3,6 +3,7 @@ package io.github.yuseef824.livingworld;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.ai.goal.LookAroundGoal;
 import net.minecraft.entity.ai.goal.LookAtEntityGoal;
+import net.minecraft.entity.ai.goal.SwimGoal;
 import net.minecraft.entity.ai.goal.WanderAroundFarGoal;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.mob.PathAwareEntity;
@@ -18,9 +19,15 @@ public class LivingWorldBotEntity extends PathAwareEntity {
 
     @Override
     protected void initGoals() {
-        this.goalSelector.add(1, new WanderAroundFarGoal(this, 1.0));
-        this.goalSelector.add(2, new LookAtEntityGoal(this, PlayerEntity.class, 8.0F));
-        this.goalSelector.add(3, new LookAroundGoal(this));
+        // Keep the bot from getting stuck in water.
+        this.goalSelector.add(0, new SwimGoal(this));
+
+        // Walk at a relaxed pace instead of rushing around.
+        this.goalSelector.add(2, new WanderAroundFarGoal(this, 0.45));
+
+        // Notice nearby players and occasionally look around.
+        this.goalSelector.add(3, new LookAtEntityGoal(this, PlayerEntity.class, 8.0F));
+        this.goalSelector.add(4, new LookAroundGoal(this));
     }
 
     @Override
