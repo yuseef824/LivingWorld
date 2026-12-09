@@ -3,12 +3,13 @@ name: Build Living World
 on:
   push:
     branches: [ "main" ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -27,9 +28,26 @@ jobs:
           gradle-version: "8.12.1"
       - name: Build mod
         run: gradle build --no-daemon
-      - name: Upload mod JAR
+      - name: Prepare release files and checksum
+        shell: bash
+        run: |
+          JAR="$(find build/libs -maxdepth 1 -type f -name 'livingworld-*.jar' ! -name '*-sources.jar' -print -quit)"
+          test -n "$JAR"
+          mkdir -p release
+          cp "$JAR" release/
+          cd release
+          sha256sum *.jar > SHA256SUMS.txt
+      - name: Upload development artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LivingWorld-${{ github.sha }}
-          path: build/libs/*.jar
+          name: LivingWorld-build-${{ github.sha }}
+          path: release/*
           if-no-files-found: error
+      - name: Publish direct JAR download on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.jar
+            release/SHA256SUMS.txt
+          generate_release_notes: true
