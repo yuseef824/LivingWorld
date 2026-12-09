@@ -6,7 +6,6 @@
   "description": "A living Minecraft world populated by independent AI player-like bots.",
   "authors": ["yuseef824"],
   "contact": {"sources": "https://github.com/yuseef824/LivingWorld"},
-  "license": "MIT",
   "environment": "*",
   "entrypoints": {"main": ["io.github.yuseef824.livingworld.LivingWorldMod"]},
   "depends": {
